@@ -416,6 +416,8 @@ fn type_text_via_xdotool(text: &str) -> Result<(), String> {
     let output = Command::new("xdotool")
         .arg("type")
         .arg("--clearmodifiers")
+        // Same reasoning as ydotool: xdotool's default is --delay 12.
+        .args(["--delay", "0"])
         .arg("--")
         .arg(text)
         .output()
@@ -463,6 +465,12 @@ fn type_text_via_dotool(text: &str) -> Result<(), String> {
 fn type_text_via_ydotool(text: &str) -> Result<(), String> {
     let output = Command::new("ydotool")
         .arg("type")
+        // ydotool defaults to --key-delay 20 --key-hold 20, i.e. ~40ms per
+        // character — a one-line transcript takes seconds to appear. We are
+        // replaying finished text, not emulating a human, so drop both.
+        // ponytail: 0/0 is as fast as uinput goes. If a target app drops
+        // characters, raise --key-hold first (1-4ms is usually enough).
+        .args(["--key-delay", "0", "--key-hold", "0"])
         .arg("--")
         .arg(text)
         .output()
