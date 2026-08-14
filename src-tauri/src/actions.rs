@@ -806,6 +806,9 @@ impl ShortcutAction for TranscribeAction {
                                 }
                             }
 
+                            #[cfg(target_os = "linux")]
+                            crate::status_file::set_last_text(&processed.final_text);
+
                             if processed.final_text.is_empty() {
                                 utils::hide_recording_overlay(&ah);
                                 change_tray_icon(&ah, TrayIconState::Idle);

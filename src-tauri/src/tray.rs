@@ -125,6 +125,9 @@ pub fn get_icon_path(theme: AppTheme, state: TrayIconState, warning: bool) -> &'
 }
 
 pub fn change_tray_icon(app: &AppHandle, icon: TrayIconState) {
+    #[cfg(target_os = "linux")]
+    crate::status_file::publish(icon);
+
     let tray = app.state::<TrayIcon>();
     let theme = get_current_theme(app);
 
