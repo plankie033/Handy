@@ -159,13 +159,17 @@ fn try_send_key_combo_linux(paste_method: &PasteMethod) -> Result<bool, String> 
 /// Attempts to type text directly using Linux-native tools.
 /// Returns `Ok(true)` if a native tool handled it, `Ok(false)` to fall back to enigo.
 #[cfg(target_os = "linux")]
-fn try_direct_typing_linux(text: &str, preferred_tool: TypingTool) -> Result<bool, String> {
+fn try_direct_typing_linux(
+    text: &str,
+    preferred_tool: TypingTool,
+    pre_delay_ms: u64,
+) -> Result<bool, String> {
     // If user specified a tool, try only that one
     if preferred_tool != TypingTool::Auto {
         return match preferred_tool {
             TypingTool::Wtype if is_wtype_available() => {
                 info!("Using user-specified wtype");
-                type_text_via_wtype(text)?;
+                type_text_via_wtype(text, pre_delay_ms)?;
                 Ok(true)
             }
             TypingTool::Kwtype if is_kwtype_available() => {
@@ -207,7 +211,7 @@ fn try_direct_typing_linux(text: &str, preferred_tool: TypingTool) -> Result<boo
         // Note: wtype doesn't work on KDE (no zwp_virtual_keyboard_manager_v1 support)
         if !is_kde_wayland() && is_wtype_available() {
             info!("Using wtype for direct text input");
-            type_text_via_wtype(text)?;
+            type_text_via_wtype(text, pre_delay_ms)?;
             return Ok(true);
         }
         if is_dotool_available() {
@@ -395,8 +399,14 @@ fn is_wl_copy_available() -> bool {
 
 /// Type text directly via wtype on Wayland.
 #[cfg(target_os = "linux")]
-fn type_text_via_wtype(text: &str) -> Result<(), String> {
+fn type_text_via_wtype(text: &str, pre_delay_ms: u64) -> Result<(), String> {
+    // wtype uploads a keymap to the compositor and starts typing immediately.
+    // The compositor applies that keymap asynchronously, so the first few
+    // characters can land before it is live and get dropped. `-s` sleeps after
+    // the virtual keyboard exists but before typing, which is the only place
+    // the wait helps — sleeping before we spawn wtype does nothing.
     let output = Command::new("wtype")
+        .args(["-s", &pre_delay_ms.to_string()])
         .arg("--") // Protect against text starting with -
         .arg(text)
         .output()
@@ -416,6 +426,8 @@ fn type_text_via_xdotool(text: &str) -> Result<(), String> {
     let output = Command::new("xdotool")
         .arg("type")
         .arg("--clearmodifiers")
+        // Same reasoning as ydotool: xdotool's default is --delay 12.
+        .args(["--delay", "0"])
         .arg("--")
         .arg(text)
         .output()
@@ -463,6 +475,12 @@ fn type_text_via_dotool(text: &str) -> Result<(), String> {
 fn type_text_via_ydotool(text: &str) -> Result<(), String> {
     let output = Command::new("ydotool")
         .arg("type")
+        // ydotool defaults to --key-delay 20 --key-hold 20, i.e. ~40ms per
+        // character — a one-line transcript takes seconds to appear. We are
+        // replaying finished text, not emulating a human, so drop both.
+        // ponytail: 0/0 is as fast as uinput goes. If a target app drops
+        // characters, raise --key-hold first (1-4ms is usually enough).
+        .args(["--key-delay", "0", "--key-hold", "0"])
         .arg("--")
         .arg(text)
         .output()
@@ -662,10 +680,11 @@ fn paste_direct(
     text: &str,
     app_handle: &AppHandle,
     #[cfg(target_os = "linux")] typing_tool: TypingTool,
+    #[cfg(target_os = "linux")] pre_delay_ms: u64,
 ) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
-        if try_direct_typing_linux(text, typing_tool)? {
+        if try_direct_typing_linux(text, typing_tool, pre_delay_ms)? {
             return Ok(());
         }
         info!("Falling back to enigo for direct text input");
@@ -750,6 +769,8 @@ pub fn paste(text: String, app_handle: AppHandle) -> Result<(), String> {
                 &app_handle,
                 #[cfg(target_os = "linux")]
                 settings.typing_tool,
+                #[cfg(target_os = "linux")]
+                paste_delay_ms,
             )?;
         }
         PasteMethod::CtrlV | PasteMethod::CtrlShiftV | PasteMethod::ShiftInsert => {

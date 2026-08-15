@@ -20,6 +20,8 @@ mod secure_input;
 mod settings;
 mod shortcut;
 mod signal_handle;
+#[cfg(target_os = "linux")]
+mod status_file;
 mod transcription_coordinator;
 mod tray;
 mod tray_i18n;
